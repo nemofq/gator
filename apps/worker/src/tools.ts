@@ -1,9 +1,11 @@
+import { cutItems } from "./cut";
 import { type State, saveSwitch } from "./state";
 import {
   CALL_DESCRIPTION,
   cutNote,
   DESCRIBE_DESCRIPTION,
   errorText,
+  itemsNote,
   nonTextNote,
   PARAM,
   problemList,
@@ -154,7 +156,7 @@ async function call(
       const upstreamResult = await callTool(upstream, route.tool, args, route.params);
       status = upstreamResult.isError ? "tool_error" : "ok";
       if (upstreamResult.isError) detail = shortText(upstreamResult);
-      result = shape(upstreamResult, state.resultLimit);
+      result = shape(upstreamResult, state.resultLimit, route.size_argument);
     } catch (error) {
       if (!(error instanceof UpstreamError)) throw error;
       status = error.status;
@@ -174,10 +176,14 @@ async function call(
   return result;
 }
 
-/** Text items only, cut to the limit, with a note for everything left out. */
-export function shape(upstream: ToolResult, limit: number): Result {
+/**
+ * Text items only, cut to the limit, with a note for everything left out. A JSON text loses whole
+ * items instead of its end; `sizeArgument` is the tool's argument for how many to return.
+ */
+export function shape(upstream: ToolResult, limit: number, sizeArgument?: string | null): Result {
   const content: Result["content"] = [];
   const skipped = new Map<string, number>();
+  const itemNotes: string[] = [];
   let left = limit;
   let cut = 0;
   for (const item of upstream.content ?? []) {
@@ -187,12 +193,14 @@ export function shape(upstream: ToolResult, limit: number): Result {
       skipped.set(item.type, (skipped.get(item.type) ?? 0) + 1);
       continue;
     }
-    const kept = full.slice(0, left);
+    const items = full.length > left ? cutItems(full, left) : null;
+    const kept = items?.text ?? full.slice(0, left);
     if (kept) content.push({ type: "text", text: kept });
-    cut += full.length - kept.length;
+    if (items) itemNotes.push(itemsNote(limit, items.kept, items.total, sizeArgument));
+    else cut += full.length - kept.length;
     left -= kept.length;
   }
-  const notes: string[] = [];
+  const notes = itemNotes;
   if (skipped.size > 0) notes.push(nonTextNote(skipped));
   if (cut > 0) notes.push(cutNote(limit, cut));
   const result: Result = { content };

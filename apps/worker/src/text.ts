@@ -94,5 +94,21 @@ export function cutNote(limit: number, leftOut: number): string {
   return `[Gator: result cut at ${count(limit)} characters; ${count(leftOut)} more were left out. Ask for less at a time.]`;
 }
 
+/**
+ * For a result that lost whole items. A cursor in it is the provider's and so skips them: the way
+ * to the rest is a page small enough to fit.
+ */
+export function itemsNote(
+  limit: number,
+  kept: number,
+  total: number,
+  sizeArgument?: string | null,
+): string {
+  const how = sizeArgument
+    ? `repeat the call with ${sizeArgument} ${count(kept)} or less and page from there`
+    : "ask for fewer items per call";
+  return `[Gator: ${count(kept)} of ${count(total)} items shown to fit ${count(limit)} characters. Any cursor in the result continues after item ${count(total)}. For the rest, ${how}.]`;
+}
+
 export const STRUCTURED_NOTE =
   "[Gator: the structured result was left out because of the size limit.]";

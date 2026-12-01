@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { encryptKey, keys } from "../src/crypto";
+import { cutItems } from "../src/cut";
 import { refresh } from "../src/snapshot";
 import { DEFAULT_RESULT_LIMIT, invalidate } from "../src/state";
 import { shape } from "../src/tools";
@@ -217,6 +218,41 @@ describe("call_tool", () => {
       { type: "text", text: "downloaded" },
       { type: "text", text: "Hello World!" },
     ]);
+  });
+
+  it("cuts a long JSON result between items, keeps what follows them and says how to get the rest", async () => {
+    const posts = Array.from({ length: 45 }, (_, i) => ({ id: i, body: '], \\" {'.repeat(150) }));
+    const text = JSON.stringify({ meta: { tags: ["a", "b"] }, posts, after: "t3_x" }, null, 2);
+    answer = { content: [{ type: "text", text }] };
+    // `find` has no argument for how many to return; `sized` has `limit`.
+    const result = await call("data.find");
+    const cut = JSON.parse(result.content[0].text);
+    expect(result.content[0].text.length).toBeLessThanOrEqual(DEFAULT_RESULT_LIMIT);
+    expect(cut.posts).toEqual(posts.slice(0, cut.posts.length));
+    expect(cut).toMatchObject({ meta: { tags: ["a", "b"] }, after: "t3_x" });
+    const kept = cut.posts.length;
+    expect(kept).toBeGreaterThan(30);
+    expect(result.content[1].text).toBe(
+      `[Gator: ${kept} of 45 items shown to fit 50,000 characters. Any cursor in the result continues after item 45. For the rest, ask for fewer items per call.]`,
+    );
+    expect(shape({ content: [{ type: "text", text }] }, 20_000, "limit").content[1].text).toMatch(
+      /^\[Gator: 1\d of 45 items .* For the rest, repeat the call with limit 1\d or less and page from there\.\]$/,
+    );
+
+    expect(cutItems("[1,22,333]", 8)).toEqual({ text: "[1,22]", kept: 2, total: 3 });
+    expect(cutItems('{"a":[[1,2],[3,4]],"b":[]}', 20)).toEqual({
+      text: '{"a":[[1,2]],"b":[]}',
+      kept: 1,
+      total: 2,
+    });
+    // Not JSON, no list, or not one item fits: the caller cuts by characters.
+    for (const [value, limit] of [
+      ["[1, 2", 3],
+      ['{"a":"long text"}', 5],
+      ['["long text"]', 5],
+    ] as const) {
+      expect(cutItems(value, limit)).toBeNull();
+    }
   });
 
   it("respects the result_limit setting", async () => {
