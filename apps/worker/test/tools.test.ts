@@ -271,6 +271,25 @@ describe("call_tool", () => {
 });
 
 describe("usage", () => {
+  it("logs what is searched and described, and keeps what was wrong with invalid arguments", async () => {
+    const logged = vi.spyOn(console, "log").mockImplementation(() => {});
+    await tool("search_tools", { query: "reddit posts", provider: "data" });
+    await tool("search_tools", { query: "zzzz" });
+    await tool("describe_tool", { id: "data.find" });
+    expect(logged.mock.calls).toEqual([
+      ["search_tools", '"reddit posts"', "data", expect.stringContaining("data.find")],
+      ["search_tools", '"zzzz"', "-", "-"],
+      ["describe_tool", "data.find"],
+    ]);
+    await env.DB.prepare("DELETE FROM calls").run();
+    await call("data.find", { region: 5 });
+    const row = await env.DB.prepare("SELECT status, detail FROM calls").first();
+    expect(row).toEqual({
+      status: "invalid_arguments",
+      detail: "- query: is required\n- region: expected string, got integer",
+    });
+  });
+
   it("records the agent, the call log and the rollup after the response", async () => {
     await env.DB.batch(
       ["agents", "calls", "usage_daily"].map((t) => env.DB.prepare(`DELETE FROM ${t}`)),
