@@ -117,12 +117,14 @@ fn routes_a_valid_call() {
             "tool": "tavily_search",
             "url": "https://mcp.tavily.com/mcp",
             "auth": { "header": "Authorization", "format": "Bearer {key}" },
-            "params": {}
+            "params": {},
+            "size_argument": "max_results"
         })
     );
     let keyless = parse(index().prepare_call("notes.add.note", "{}"));
     assert_eq!(keyless["auth"], Value::Null);
     assert_eq!(keyless["tool"], "add.note");
+    assert_eq!(keyless["size_argument"], Value::Null);
 }
 
 #[test]

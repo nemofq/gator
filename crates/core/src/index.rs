@@ -10,6 +10,9 @@ use std::sync::OnceLock;
 /// A search result leaves out a schema longer than this; `describe` always returns it.
 const INLINE_SCHEMA_LIMIT: usize = 2000;
 
+/// The arguments by which tools take how many items to return, as the catalog's providers name them.
+const SIZE_ARGUMENTS: [&str; 4] = ["limit", "max_results", "perPage", "pageSize"];
+
 #[derive(Deserialize)]
 struct State {
     providers: Vec<Provider>,
@@ -148,9 +151,10 @@ impl Index {
     }
 
     /// Validates the arguments of a call and says where to send it:
-    /// `{"provider", "provider_name", "tool", "url", "auth", "params"}`, or `{"error": ...}`.
-    /// `auth` is the manifest's `{"header", "format"}`; the caller substitutes the key.
-    /// `params` are the values a current-spec server expects as `Mcp-Param-*` headers.
+    /// `{"provider", "provider_name", "tool", "url", "auth", "params", "size_argument"}`, or
+    /// `{"error": ...}`. `auth` is the manifest's `{"header", "format"}`; the caller substitutes
+    /// the key. `params` are the values a current-spec server expects as `Mcp-Param-*` headers.
+    /// `size_argument` is the tool's argument for how many items to return, if it has one.
     pub fn prepare_call(&self, id: &str, arguments: &str) -> String {
         let (entry, provider) = match self.find(id) {
             Ok(found) => found,
@@ -169,6 +173,7 @@ impl Index {
         }
         let mut params = Map::new();
         header_params(entry.tool.schema(), &arguments, &mut params);
+        let properties = entry.tool.schema().get("properties");
         json!({
             "provider": provider.id,
             "provider_name": provider.name,
@@ -176,6 +181,7 @@ impl Index {
             "url": provider.mcp_url,
             "auth": provider.auth,
             "params": params,
+            "size_argument": SIZE_ARGUMENTS.iter().find(|name| properties.is_some_and(|p| p.get(**name).is_some())),
         })
         .to_string()
     }
