@@ -8,7 +8,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 /// A search result leaves out a schema longer than this; `describe` always returns it.
-const INLINE_SCHEMA_LIMIT: usize = 2000;
+const INLINE_SCHEMA_LIMIT: usize = 4000;
+/// At most this many of a provider's tool IDs are named beside a search result or in an error.
+pub(crate) const NAMED_TOOLS: usize = 30;
 
 #[derive(Deserialize)]
 struct State {
@@ -165,7 +167,13 @@ impl Index {
             })
             .collect();
         if !problems.is_empty() {
-            return json!({ "error": "invalid_arguments", "problems": problems }).to_string();
+            // With the schema, the caller can correct the call without describing the tool first.
+            return json!({
+                "error": "invalid_arguments",
+                "problems": problems,
+                "input_schema": entry.tool.schema(),
+            })
+            .to_string();
         }
         let mut params = Map::new();
         header_params(entry.tool.schema(), &arguments, &mut params);
@@ -187,14 +195,23 @@ impl Index {
             // A provider that lists no tools without its key has none stored, so its tools are
             // unknown here. The missing key is still the thing to report.
             let provider = id.split_once('.').map(|(provider, _)| provider);
-            let keyless = self
+            let named = self
                 .providers
                 .iter()
-                .find(|p| Some(p.id.as_str()) == provider);
-            return Err(match keyless.filter(|p| !p.callable()) {
-                Some(provider) => missing_key(provider),
-                None => json!({ "error": "unknown_tool" }),
-            });
+                .position(|p| Some(p.id.as_str()) == provider);
+            return Err(
+                match named.map(|position| (position, &self.providers[position])) {
+                    Some((_, provider)) if !provider.callable() => missing_key(provider),
+                    // A guessed ID is usually near a real one, so the provider's tools are named.
+                    Some((position, provider)) => {
+                        let tools = self.tools.iter().filter(|entry| entry.provider == position);
+                        let ids: Vec<&str> =
+                            tools.map(|t| t.id.as_str()).take(NAMED_TOOLS).collect();
+                        json!({ "error": "unknown_tool", "provider_name": provider.name, "tools": ids })
+                    }
+                    None => json!({ "error": "unknown_tool" }),
+                },
+            );
         };
         let entry = &self.tools[position];
         let provider = &self.providers[entry.provider];
