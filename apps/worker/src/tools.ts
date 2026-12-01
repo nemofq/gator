@@ -99,10 +99,16 @@ export async function runTool(
     const provider = typeof args.provider === "string" ? args.provider : undefined;
     const limit = Number.isInteger(args.limit) ? (args.limit as number) : DEFAULT_LIMIT;
     const index = await state.indexed();
-    return text(index.search(String(args.query ?? ""), provider, limit));
+    const query = String(args.query ?? "");
+    const found = index.search(query, provider, limit);
+    // What agents look for, beside what they found, so search can be tuned from real use.
+    const hits = (JSON.parse(found).tools as { id: string }[]).map((t) => t.id);
+    console.log("search_tools", JSON.stringify(query), provider ?? "-", hits.join(",") || "-");
+    return text(found);
   }
   if (name === "describe_tool") {
     ctx.waitUntil(recordUse(env, agent));
+    console.log("describe_tool", id);
     const described = (await state.indexed()).describe(id);
     // Only an error is parsed: a description can be long.
     return described.startsWith('{"error"')
@@ -131,6 +137,8 @@ async function call(
   if (route.error) {
     status = route.error;
     result = coreError(id, route);
+    // What was wrong names the arguments and the schema's rules, never the values sent.
+    if (route.problems) detail = problemList(route.problems);
   } else {
     const keys = state.keys.get(route.provider);
     backup = Boolean(keys?.onBackup);
