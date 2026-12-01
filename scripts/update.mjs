@@ -1,14 +1,17 @@
 // `node scripts/update.mjs`: updates a copy made by the Deploy to Cloudflare button. See README, Update.
-// Pulls the copy, takes every file from nemofq/gator's main branch, keeps this Worker's name and
-// the IDs that Cloudflare wrote into wrangler.jsonc, and commits. Push afterwards to deploy.
+// Pulls the copy, takes every file from nemofq/gator's main branch, keeps this Worker's name, its
+// preview URL setting and the IDs that Cloudflare wrote into wrangler.jsonc, and commits. Push
+// afterwards to deploy.
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 
 const UPSTREAM = "https://github.com/nemofq/gator";
 const CONFIG = "wrangler.jsonc";
-// The settings Cloudflare fills in, each matched whole, over one line or several.
+// The settings Cloudflare fills in and the copy's own preview URL setting, each matched whole, over
+// one line or several.
 const KEEP = [
   /^\s*"name":\s*"[^"]*",?$/m,
+  /^\s*"preview_urls":\s*(?:true|false),?$/m,
   /^\s*"d1_databases":\s*\[[^\]]*\],?$/m,
   /^\s*"kv_namespaces":\s*\[[^\]]*\],?$/m,
 ];

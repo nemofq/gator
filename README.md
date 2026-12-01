@@ -106,7 +106,7 @@ Sign in to the dashboard, enable a provider and paste its key.
 
 Providers, keys and connected agents are kept.
 
-**One click:** in a clone of your copy, run the update script and push. Cloudflare redeploys. The script takes every file from this repository and keeps your Worker's name and IDs.
+**One click:** in a clone of your copy, run the update script and push. Cloudflare redeploys. The script takes every file from this repository and keeps your Worker's name, IDs and preview URL setting.
 
 ```bash
 git clone https://github.com/<you>/<name> && cd <name>
