@@ -1,7 +1,8 @@
 //! BM25 ranking over tool names and descriptions, with a flat bonus for each query term that
-//! the tool's provider matches in its name, description or category tags.
+//! the tool's provider matches in its name, description or category tags. A provider named
+//! without a query is listed instead: all of its tools, in short.
 
-use crate::index::{Index, Provider, Tool};
+use crate::index::{Index, NAMED_TOOLS, Provider, Tool};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
@@ -28,6 +29,8 @@ const DESCRIPTION_LIMIT: usize = 400;
 /// Only the start of a description is indexed: what a tool is for comes first, and the parameter
 /// notes that follow in a long one match every query a little.
 const INDEXED_LIMIT: usize = 1000;
+/// A provider's listing carries at most this much of each description.
+const LISTED_LIMIT: usize = 100;
 
 /// Indexes one tool under position `doc` and returns its weighted length.
 pub(crate) fn add(
@@ -57,14 +60,17 @@ pub(crate) fn provider_terms(provider: &Provider) -> HashSet<String> {
 }
 
 impl Index {
-    /// Ranks callable tools for a query: `{"total", "tools": [...]}`. When nothing matches,
-    /// which includes an empty query, the result also lists the providers.
+    /// Ranks callable tools for a query: `{"total", "tools": [...]}`, with the IDs of other tools
+    /// of the top hit's provider as `other_tools`, which saves a second search for a sibling.
+    /// A provider without a query gives all of its tools in short, with no schemas. When nothing
+    /// matches, which includes an empty query, the result also lists the providers.
     pub fn search(&self, query: &str, provider: Option<&str>, limit: usize) -> String {
         let mut scores = vec![0.0; self.tools.len()];
         let mut query_terms = terms(query);
         query_terms.retain(|term| !STOP_WORDS.contains(&term.as_str()));
         query_terms.sort();
         query_terms.dedup();
+        let listed = provider.is_some() && query_terms.is_empty();
         for term in &query_terms {
             for (doc, entry) in self.tools.iter().enumerate() {
                 let provider = &self.providers[entry.provider];
@@ -88,7 +94,8 @@ impl Index {
         let query = query.trim();
         let mut hits: Vec<(usize, f32)> = Vec::new();
         for (doc, entry) in self.tools.iter().enumerate() {
-            let wanted = provider.is_none_or(|id| id == self.providers[entry.provider].id);
+            let of = &self.providers[entry.provider];
+            let wanted = of.callable() && provider.is_none_or(|id| id == of.id);
             // With a provider named, its tools that match nothing still follow the ones that do.
             if wanted && (scores[doc] > 0.0 || provider.is_some()) {
                 let name = terms(&entry.tool.name);
@@ -103,31 +110,53 @@ impl Index {
             }
         }
         hits.sort_by(|a, b| b.1.total_cmp(&a.1));
-        hits.truncate(limit.clamp(1, MAX_LIMIT));
+        if !listed {
+            hits.truncate(limit.clamp(1, MAX_LIMIT));
+        }
 
-        let tools: Vec<Value> = hits.iter().map(|&(doc, _)| self.hit(doc)).collect();
+        let tools: Vec<Value> = hits.iter().map(|&(doc, _)| self.hit(doc, listed)).collect();
         let mut result = json!({ "total": self.total, "tools": tools });
+        if let (Some(&(top, _)), false) = (hits.first(), listed) {
+            let provider = self.tools[top].provider;
+            let shown = |doc: &usize| hits.iter().any(|hit| hit.0 == *doc);
+            let others: Vec<&str> = (0..self.tools.len())
+                .filter(|doc| self.tools[*doc].provider == provider && !shown(doc))
+                .map(|doc| self.tools[doc].id.as_str())
+                .take(NAMED_TOOLS)
+                .collect();
+            if !others.is_empty() {
+                result["other_tools"] = json!(others);
+            }
+        }
         if hits.is_empty() {
             result["providers"] = self.provider_list();
         }
         result.to_string()
     }
 
-    fn hit(&self, doc: usize) -> Value {
+    /// One tool of a result. A listed tool is short: its ID already says its provider and name.
+    fn hit(&self, doc: usize, listed: bool) -> Value {
         let entry = &self.tools[doc];
         let description = &entry.tool.description;
-        let clipped = clip(description, DESCRIPTION_LIMIT);
+        let limit = if listed {
+            LISTED_LIMIT
+        } else {
+            DESCRIPTION_LIMIT
+        };
+        let clipped = clip(description, limit);
         let mut hit = json!({
             "id": entry.id,
-            "provider": self.providers[entry.provider].id,
-            "name": entry.tool.name,
             "description": if clipped.len() < description.len() {
                 format!("{clipped}…")
             } else {
                 description.clone()
             },
         });
-        if entry.inline_schema {
+        if !listed {
+            hit["provider"] = json!(self.providers[entry.provider].id);
+            hit["name"] = json!(entry.tool.name);
+        }
+        if entry.inline_schema && !listed {
             hit["input_schema"] = entry.tool.schema().clone();
         } else if let Some(required) = entry.tool.schema().get("required") {
             // Without the schema, a caller should at least know what it cannot leave out.

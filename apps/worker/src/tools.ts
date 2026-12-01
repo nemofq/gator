@@ -19,7 +19,14 @@ type Result = {
   structuredContent?: unknown;
 };
 
-type CoreError = { error: Status; provider_name?: string; problems?: string[] };
+type CoreError = {
+  error: Status;
+  provider_name?: string;
+  problems?: string[];
+  input_schema?: unknown;
+  /** The provider's tool IDs, for an unknown tool of a known provider. */
+  tools?: string[];
+};
 
 const DEFAULT_LIMIT = 5;
 const ALWAYS_LOAD = { "anthropic/alwaysLoad": true };
@@ -46,7 +53,6 @@ export function toolDefinitions(searchDescription: string, resultLimit: number) 
             description: PARAM.limit,
           },
         },
-        required: ["query"],
       },
       annotations: { readOnlyHint: true },
       _meta: ALWAYS_LOAD,
@@ -202,9 +208,11 @@ export function shape(upstream: ToolResult, limit: number): Result {
 }
 
 function coreError(id: string, error: CoreError): Result {
-  return failed(
-    errorText(error.error, id, error.provider_name ?? "", problemList(error.problems ?? [])),
-  );
+  // With the schema, the agent can correct the call without describing the tool first.
+  const detail = error.problems
+    ? `${problemList(error.problems)}\ninput_schema: ${JSON.stringify(error.input_schema)}`
+    : (error.tools ?? []).join(", ");
+  return failed(errorText(error.error, id, error.provider_name ?? "", detail));
 }
 
 const text = (value: string): Result => ({ content: [{ type: "text", text: value }] });

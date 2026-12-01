@@ -80,6 +80,15 @@ describe("search_tools and describe_tool", () => {
         .text,
     );
     expect(scoped.tools.map((t: { id: string }) => t.id)).toEqual(["keyless.free"]);
+    expect(found.other_tools).toEqual(["data.big"]);
+  });
+
+  it("a provider without a query lists all its tools in short", async () => {
+    const listed = JSON.parse((await tool("search_tools", { provider: "data" })).content[0].text);
+    expect(listed.tools).toEqual([
+      { id: "data.big", description: expect.any(String) },
+      { id: "data.find", description: "Find reddit posts about a topic", required: ["query"] },
+    ]);
   });
 
   it("describe returns the full approved definition, or a tool error", async () => {
@@ -92,9 +101,7 @@ describe("search_tools and describe_tool", () => {
       provider: { name: "Name data" },
     });
     expect(await tool("describe_tool", { id: "data.nope" })).toEqual(
-      error(
-        'Unknown or disabled tool "data.nope". Use search_tools to find the tools that are available.',
-      ),
+      error('Unknown or disabled tool "data.nope". Name data has: data.big, data.find.'),
     );
     expect(await tool("describe_tool", { id: "nokey.thing" })).toEqual(
       error("No API key is set for Name nokey. Add one in the Gator dashboard."),
@@ -121,13 +128,12 @@ describe("call_tool", () => {
 
   it("answers every row of the error table", async () => {
     expect(await call("data.nope")).toEqual(
-      error(
-        'Unknown or disabled tool "data.nope". Use search_tools to find the tools that are available.',
-      ),
+      error('Unknown or disabled tool "data.nope". Name data has: data.big, data.find.'),
     );
     expect(await call("data.find", { region: 5 })).toEqual(
       error(
-        "Invalid arguments for data.find:\n- query: is required\n- region: expected string, got integer",
+        // The core writes a schema's keys in alphabetical order.
+        'Invalid arguments for data.find:\n- query: is required\n- region: expected string, got integer\ninput_schema: {"properties":{"query":{"type":"string"},"region":{"type":"string","x-mcp-header":"Region"}},"required":["query"],"type":"object"}',
       ),
     );
     expect(await call("nokey.thing", {})).toEqual(

@@ -33,7 +33,7 @@ fn state() -> Value {
             "key_required": false,
             "tools": [
                 { "name": "add.note", "description": "Add a note.", "input_schema": { "type": "object" } },
-                { "name": "big", "input_schema": { "type": "object", "required": ["a"], "description": "x".repeat(2000) } }
+                { "name": "big", "input_schema": { "type": "object", "required": ["a"], "description": "x".repeat(4000) } }
             ]
         },
         {
@@ -132,7 +132,8 @@ fn lists_what_is_wrong_with_the_arguments() {
         parse(call),
         json!({
             "error": "invalid_arguments",
-            "problems": ["query: is required", "max_results: must be at least 1"]
+            "problems": ["query: is required", "max_results: must be at least 1"],
+            "input_schema": state()["providers"][0]["tools"][0]["input_schema"]
         })
     );
     for arguments in ["", "null", "[]", "\"query\"", "{not json"] {
@@ -149,14 +150,15 @@ fn lists_what_is_wrong_with_the_arguments() {
 
 #[test]
 fn unknown_and_keyless_tools_are_errors() {
-    for id in [
-        "",
-        "tavily",
-        "tavily.",
-        "tavily.nope",
-        "nope.tavily_search",
-        "TAVILY.tavily_search",
-    ] {
+    // A known provider's tools are named, so a guessed ID can be corrected.
+    let guessed = json!({
+        "error": "unknown_tool",
+        "provider_name": "Notes",
+        "tools": ["notes.add.note", "notes.big"]
+    });
+    assert_eq!(parse(index().prepare_call("notes.add", "{}")), guessed);
+    assert_eq!(parse(index().describe("notes.")), guessed);
+    for id in ["", "tavily", "nope.tavily_search", "TAVILY.tavily_search"] {
         assert_eq!(
             parse(index().prepare_call(id, "{}")),
             json!({ "error": "unknown_tool" }),
@@ -226,6 +228,42 @@ fn search_results_carry_the_schema_unless_it_is_large() {
     assert_eq!(result["tools"][1]["required"], json!(["a"]));
     assert_eq!(result["tools"][0].get("required"), None);
     assert!(parse(index().describe("notes.big"))["input_schema"].is_object());
+}
+
+#[test]
+fn a_search_names_the_other_tools_of_the_top_provider() {
+    let result = parse(index().search("add", None, 1));
+    assert_eq!(result["tools"][0]["id"], "notes.add.note");
+    assert_eq!(result["other_tools"], json!(["notes.big"]));
+    // Nothing is left to name once every tool of the provider is a hit.
+    assert_eq!(
+        parse(index().search("note", None, 5)).get("other_tools"),
+        None
+    );
+}
+
+#[test]
+fn a_provider_without_a_query_lists_all_its_tools_in_short() {
+    let mut state = state();
+    state["providers"][1]["tools"][0]["description"] = json!("é".repeat(150));
+    let index = Index::new(&state.to_string()).unwrap();
+    for query in ["", " ?", "all of the"] {
+        let result = parse(index.search(query, Some("notes"), 1));
+        assert_eq!(
+            result,
+            json!({ "total": 3, "tools": [
+                { "id": "notes.add.note", "description": format!("{}…", "é".repeat(100)) },
+                { "id": "notes.big", "description": "", "required": ["a"] }
+            ] }),
+            "{query:?}"
+        );
+    }
+    // A provider that is unknown or has no key lists nothing but the providers.
+    for provider in ["nope", "locked"] {
+        let result = parse(index.search("", Some(provider), 5));
+        assert_eq!(result["tools"], json!([]), "{provider}");
+        assert_eq!(result["providers"].as_array().unwrap().len(), 2);
+    }
 }
 
 #[test]
