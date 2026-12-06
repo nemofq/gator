@@ -1,6 +1,20 @@
 import { useState } from "preact/hooks";
 import { api, type Session, type Settings, signOut, useLoad } from "../api";
-import { Alert, Button, CopyLine, num, Path, ProviderLinks, REPO, Tag, useAction } from "../ui";
+import {
+  Alert,
+  Button,
+  CopyLine,
+  num,
+  Path,
+  ProviderLinks,
+  REPO,
+  Tag,
+  time,
+  useAction,
+} from "../ui";
+
+/** Set by vite.config.ts when the dashboard is built, which a deploy does. */
+declare const __BUILD__: { commit: string; time: number };
 
 /** The Worker's name when the dashboard is served at <name>.<account>.workers.dev; else unknown. */
 const workerName = (host: string) => /^([a-z0-9-]+)\.[a-z0-9-]+\.workers\.dev$/.exec(host)?.[1];
@@ -124,7 +138,8 @@ export function SettingsPage(props: { session: Session }) {
       </section>
       <footer class="foot">
         <span>
-          gator {props.session.version} ·{" "}
+          gator {props.session.version} · {__BUILD__.commit && `${__BUILD__.commit} · `}built{" "}
+          {time(__BUILD__.time, false)} ·{" "}
           <a href={REPO} target="_blank" rel="noopener noreferrer">
             GitHub
           </a>

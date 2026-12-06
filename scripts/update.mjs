@@ -67,6 +67,7 @@ git("add", "--all");
 if (!git("status", "--porcelain")) {
   console.log("Already up to date.");
 } else {
+  // The dashboard build reads the upstream commit from this subject (apps/dashboard/vite.config.ts).
   git("commit", "--quiet", "--message", `Update to nemofq/gator ${version}`);
   console.log(`Updated to ${version}. Run \`git push\` to deploy.`);
 }
